@@ -2,6 +2,7 @@ import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -16,7 +17,7 @@ import { ApiService } from '../../core/api.service';
 import { mensajeDeError } from '../../core/auth.interceptor';
 import { SENAL_LABEL, TIPO_DISPOSITIVO_LABEL } from '../../core/catalogos';
 import { LiveStreamService } from '../../core/live-stream.service';
-import { DispositivoEstado, EstadoSenal, LecturaEnVivo, Muestra, TipoDispositivo } from '../../core/models';
+import { CaudalSector, DispositivoEstado, EstadoSenal, LecturaEnVivo, Muestra, TipoDispositivo } from '../../core/models';
 import { BarraSuperior } from '../../shared/barra-superior';
 import { formatoVariable, haceCuanto, nombreVariable, variablePrincipal } from '../../shared/formato';
 import { EsquemaRed, estadoEnMapa } from '../../shared/esquema-red';
@@ -40,6 +41,7 @@ type FiltroTipo = 'TODOS' | TipoDispositivo;
   imports: [
     DatePipe,
     FormsModule,
+    RouterLink,
     BarraSuperior,
     GraficoLinea,
     EsquemaRed,
@@ -130,6 +132,8 @@ export class AdminHomePage implements OnInit {
     return v ? [nombreVariable(v.nombre), v.unidad && `(${v.unidad})`].filter(Boolean).join(' ') : 'Valor';
   });
 
+  readonly caudalesSectores = signal<CaudalSector[]>([]);
+
   ngOnInit(): void {
     // Snapshot inicial + refresco periódico
     interval(REFRESCO_MS)
@@ -143,6 +147,12 @@ export class AdminHomePage implements OnInit {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((lista) => this.aplicarSnapshot(lista));
+
+    interval(REFRESCO_MS).pipe(
+      startWith(0),
+      switchMap(() => this.api.caudalesRecientes().pipe(catchError(() => EMPTY))),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe((caudales) => this.caudalesSectores.set(caudales));
 
     this.seleccion$.pipe(
       switchMap((id) => {
