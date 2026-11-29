@@ -5,6 +5,9 @@ import { environment } from '../../environments/environment';
 import { CatalogoRiego } from './catalogos';
 import {
   AsignacionPredio,
+  CaudalSector,
+  Sector,
+  SectorConfiguracion,
   DispositivoEstado,
   EnviarMensajeRequest,
   MensajeEnviado,
@@ -43,6 +46,32 @@ export class ApiService {
 
   enviarMensaje(datos: EnviarMensajeRequest): Observable<MensajeEnviado> {
     return this.http.post<MensajeEnviado>(`${this.base}/admin/mensajes`, datos);
+  }
+
+  sectores(): Observable<Sector[]> {
+    return this.http.get<Sector[]>(this.base + '/admin/sectores');
+  }
+
+  crearSector(nombre: string): Observable<string> {
+    return this.http.post(this.base + '/admin/sectores', { nombre }, { responseType: 'text' });
+  }
+
+  configurarSector(id: number, datos: SectorConfiguracion): Observable<string> {
+    return this.http.post(this.base + '/admin/sectores/' + id + '/configuracion', datos, { responseType: 'text' });
+  }
+
+  caudalSector(id: number, fecha: string, simulada: boolean): Observable<CaudalSector> {
+    const params = new HttpParams().set('fecha', fecha).set('simulada', simulada);
+    return this.http.get<CaudalSector>(this.base + '/admin/sectores/' + id + '/caudal', { params });
+  }
+
+  calcularSector(id: number, fecha: string, simulada: boolean): Observable<CaudalSector> {
+    const params = new HttpParams().set('fecha', fecha).set('simulada', simulada);
+    return this.http.post<CaudalSector>(this.base + '/admin/sectores/' + id + '/calcular-manual', null, { params });
+  }
+
+  caudalesRecientes(): Observable<CaudalSector[]> {
+    return this.http.get<CaudalSector[]>(this.base + '/admin/sectores/caudales-recientes');
   }
 
   // ---- Agricultor ----
