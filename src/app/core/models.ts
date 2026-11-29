@@ -160,3 +160,35 @@ export interface MisPredios {
 export type CanalMapa = Pick<DispositivoEstado,
   'dispositivoId' | 'codigo' | 'nombreCanal' | 'senal' | 'medidoEn' | 'vigenteHasta' | 'simulada' | 'caudal'>
   & { propio: boolean };
+
+export interface SectorConfiguracion {
+  eficienciaRiego: number;
+  horasRiegoDiarias: number;
+  areaTotalHa: number;
+  kcPonderadoMeses: number[];
+  areasMensualesHa: number[] | null;
+  estacionId: number;
+  cabeceraId: number;
+  latitudMeteo: number;
+  altitudMeteoM: number;
+  soloSimulacion: boolean;
+}
+
+export type Sector = { [K in keyof SectorConfiguracion]: SectorConfiguracion[K] | null } & {
+  id: number;
+  nombre: string;
+  configurado: boolean;
+};
+
+export interface CaudalSector {
+  fecha: string;
+  sectorNombre: string;
+  etoMm: number;
+  kcPonderado: number;
+  caudalLs: number;
+  volumenM3: number;
+  precipitacionMm: number;
+  areaHa: number;
+  simulada: boolean;
+  cabeceraId: number;
+}

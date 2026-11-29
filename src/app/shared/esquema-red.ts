@@ -2,7 +2,7 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, input, model, output, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { interval, map } from 'rxjs';
-import { CanalMapa, DispositivoEstado, TipoDispositivo } from '../core/models';
+import { CanalMapa, CaudalSector, DispositivoEstado, TipoDispositivo } from '../core/models';
 
 type PuntoRed = Omit<CanalMapa, 'propio'> & { propio?: boolean; tipo?: TipoDispositivo };
 
@@ -89,11 +89,20 @@ export class EsquemaRed {
   readonly dispositivos = input.required<PuntoRed[]>();
   readonly comision = input<string | null>(null);
   readonly administrador = input(false);
+  readonly caudalesSectores = input<CaudalSector[]>([]);
   readonly seleccionadoId = model<number | null>(null);
   readonly verHistorial = output<void>();
   readonly ampliado = signal(false);
   readonly soloPropios = signal(false);
   private readonly ahora = toSignal(interval(15_000).pipe(map(() => Date.now())), { initialValue: Date.now() });
+
+  readonly caudalRequerido = computed(() => {
+    const seleccionado = this.seleccionado();
+    if (!this.administrador() || !seleccionado) return undefined;
+    const delSensor = this.caudalesSectores().filter((r) => r.cabeceraId === seleccionado.dispositivoId);
+    if (seleccionado.simulada != null) return delSensor.find((r) => r.simulada === seleccionado.simulada);
+    return delSensor.find((r) => !r.simulada) ?? delSensor[0];
+  });
 
   readonly lista = computed(() => {
     const ahora = this.ahora();

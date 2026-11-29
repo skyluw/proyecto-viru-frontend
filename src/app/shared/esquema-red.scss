@@ -237,3 +237,12 @@ figcaption {
   .distribucion { grid-template-columns: minmax(0, 1fr); }
   .listado ul { max-height: 190px; }
 }
+
+.demanda {
+  background: #e9f3f0;
+  border-radius: 8px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  p { font-size: .78rem; }
+  strong { font-size: 1.17rem; }
+}

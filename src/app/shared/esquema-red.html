@@ -66,7 +66,15 @@
           <h3>{{ c.nombre }}</h3>
           @if (c.propio) { <p class="propiedad">Abastece a tus predios</p> }
           <p class="estado" [class]="c.estado"><span>{{ c.simbolo }}</span> {{ c.etiqueta }}</p>
+          @if (caudalRequerido(); as requerido) {
+            <div class="demanda">
+              <p>Caudal requerido estimado · {{ requerido.sectorNombre }}</p>
+              <strong>{{ requerido.caudalLs | number: '1.0-2' }} L/s</strong>
+              <p class="meta">{{ requerido.fecha }}{{ requerido.simulada ? ' · Simulación' : '' }}</p>
+            </div>
+          }
           @if (c.caudal !== null) {
+            @if (caudalRequerido()) { <p class="meta">Caudal medido por el sensor</p> }
             <div class="valor"><strong>{{ c.caudal | number: '1.0-2' }}</strong> L/s</div>
           }
           @if (c.medidoEn) {

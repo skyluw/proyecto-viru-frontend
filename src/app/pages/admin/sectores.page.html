@@ -1,0 +1,127 @@
+<app-barra-superior subtitulo="Administración de riego" />
+
+<main class="page pagina-sectores">
+  <header class="encabezado">
+    <div>
+      <h1>Sectores de riego</h1>
+      <p>Configura la demanda por sector y su sensor en cabecera.</p>
+    </div>
+    <a mat-stroked-button routerLink="/admin">Volver al mapa</a>
+  </header>
+
+  <section class="panel selector">
+    <label>
+      Sector
+      <select aria-label="Sector" [ngModel]="seleccionado()" (ngModelChange)="elegir($event)" [disabled]="ocupado()">
+        @if (sectores().length === 0) { <option [ngValue]="null">Sin sectores registrados</option> }
+        @for (s of sectores(); track s.id) {
+          <option [ngValue]="s.id">{{ s.nombre }}{{ s.configurado ? '' : ' · pendiente de configurar' }}</option>
+        }
+      </select>
+    </label>
+    <form (ngSubmit)="crear()" class="nuevo">
+      <label>
+        Nuevo sector
+        <input [(ngModel)]="nuevo" name="nombreSector" maxlength="120" placeholder="Nombre del sector"
+               [disabled]="ocupado()" />
+      </label>
+      <button mat-flat-button type="submit" [disabled]="ocupado() || !nuevo.trim()">Crear sector</button>
+    </form>
+  </section>
+
+  @if (error()) { <p class="estado error" role="alert">{{ error() }}</p> }
+  @if (confirmacion()) { <p class="estado" role="status">{{ confirmacion() }}</p> }
+
+  @if (sector(); as s) {
+    <div class="columnas">
+      <section class="panel">
+        <h2>Configuración de {{ s.nombre }}</h2>
+        <form [formGroup]="config" (ngSubmit)="guardar()">
+          <fieldset [disabled]="ocupado()">
+            <div class="parametros">
+              <label>Eficiencia (%) <input type="number" step="any" formControlName="eficiencia" /></label>
+              <label>Horas de riego por día <input type="number" step="1" formControlName="horas" /></label>
+              <label>Área total (ha) <input type="number" step="any" formControlName="area" /></label>
+              <label>
+                Estación meteorológica
+                <select aria-label="Estación meteorológica" formControlName="estacionId">
+                  <option [ngValue]="null">Selecciona una estación</option>
+                  @for (d of estaciones(); track d.dispositivoId) {
+                    <option [ngValue]="d.dispositivoId">{{ d.codigo }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Sensor en cabecera
+                <select aria-label="Sensor en cabecera" formControlName="cabeceraId">
+                  <option [ngValue]="null">Selecciona un sensor</option>
+                  @for (d of canales(); track d.dispositivoId) {
+                    <option [ngValue]="d.dispositivoId">{{ d.codigo }} · {{ d.nombreCanal ?? d.ubicacion }}</option>
+                  }
+                </select>
+              </label>
+              <label>Latitud de la estación <input type="number" step="any" formControlName="latitud" /></label>
+              <label>Altitud de la estación (m) <input type="number" step="any" formControlName="altitud" /></label>
+            </div>
+            <label class="casilla">
+              <input type="checkbox" formControlName="soloSimulacion" /> Sector de simulación
+            </label>
+            <h3>Parámetros por mes</h3>
+            <p class="ayuda">Deja las áreas mensuales en blanco para usar el área total todos los meses.</p>
+            <div class="tabla">
+              <table>
+                <thead>
+                  <tr><th scope="col">Mes</th><th scope="col">Kc ponderado</th><th scope="col">Área activa (ha)</th></tr>
+                </thead>
+                <tbody>
+                  @for (mes of meses; track mes; let i = $index) {
+                    <tr>
+                      <th scope="row">{{ mes }}</th>
+                      <td><input type="number" step="any" [formControl]="config.controls.kc.at(i)"
+                                 [attr.aria-label]="'Kc ' + mes" /></td>
+                      <td><input type="number" step="any" [formControl]="config.controls.areas.at(i)"
+                                 [attr.aria-label]="'Área activa ' + mes" /></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </fieldset>
+          <button mat-flat-button type="submit" [disabled]="ocupado()">Guardar configuración</button>
+        </form>
+      </section>
+      <section class="panel resultado">
+        <h2>Demanda diaria</h2>
+        <label>
+          Fecha de la lectura meteorológica
+          <input type="date" [(ngModel)]="fecha" [max]="fechaMaxima" [disabled]="ocupado()"
+                 (ngModelChange)="limpiarMensajes()" />
+        </label>
+        <label class="casilla">
+          <input type="checkbox" [(ngModel)]="simulada" [disabled]="ocupado() || !!s.soloSimulacion"
+                 (ngModelChange)="limpiarMensajes()" /> Usar lecturas simuladas
+        </label>
+        <div class="acciones">
+          <button mat-stroked-button type="button" (click)="consultar(false)" [disabled]="ocupado() || !fecha">
+            Consultar
+          </button>
+          <button mat-flat-button type="button" (click)="consultar(true)"
+                  [disabled]="ocupado() || !fecha || !s.configurado">
+            Calcular
+          </button>
+        </div>
+        @if (resultado(); as r) {
+          <dl class="indicadores">
+            <div class="principal"><dt>Caudal requerido</dt><dd>{{ r.caudalLs | number: '1.1-2' }} L/s</dd></div>
+            <div><dt>Volumen diario</dt><dd>{{ r.volumenM3 | number: '1.1-2' }} m³</dd></div>
+            <div><dt>ETo</dt><dd>{{ r.etoMm | number: '1.2-2' }} mm/día</dd></div>
+            <div><dt>Área activa</dt><dd>{{ r.areaHa | number: '1.0-2' }} ha</dd></div>
+            <div><dt>Kc ponderado</dt><dd>{{ r.kcPonderado | number: '1.2-4' }}</dd></div>
+            <div><dt>Precipitación</dt><dd>{{ r.precipitacionMm | number: '1.1-2' }} mm</dd></div>
+          </dl>
+          <p class="ayuda">{{ r.fecha }} · {{ r.simulada ? 'Estimación con lecturas simuladas' : 'Estimación con lecturas de campo' }}</p>
+        }
+      </section>
+    </div>
+  }
+</main>

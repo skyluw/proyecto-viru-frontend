@@ -16,6 +16,9 @@
       </p>
     </div>
     <div class="panel-acciones">
+      <a mat-stroked-button class="accion" routerLink="/admin/sectores">
+        <mat-icon>terrain</mat-icon> Sectores
+      </a>
       <button mat-stroked-button class="accion" (click)="abrirPredios()">
         <mat-icon>grid_view</mat-icon> Predios y canales
       </button>
@@ -69,6 +72,7 @@
     <app-esquema-red
       [dispositivos]="dispositivos()"
       [administrador]="true"
+      [caudalesSectores]="caudalesSectores()"
       [(seleccionadoId)]="seleccionadoId"
       (verHistorial)="detalleSensor.scrollIntoView({ block: 'start' })"
     />

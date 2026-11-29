@@ -14,6 +14,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/registro/registro.page').then((m) => m.RegistroPage),
   },
   {
+    path: 'admin/sectores',
+    canActivate: [rolGuard('ADMIN')],
+    loadComponent: () => import('./pages/admin/sectores.page').then((m) => m.SectoresPage),
+  },
+  {
     path: 'admin',
     canActivate: [rolGuard('ADMIN')],
     loadComponent: () => import('./pages/admin/admin-home.page').then((m) => m.AdminHomePage),
