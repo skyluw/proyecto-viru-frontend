@@ -1,199 +1,149 @@
-import { Component, computed, input, output } from '@angular/core';
-import { DispositivoEstado, EstadoSenal, LecturaEnVivo } from '../core/models';
+import { DatePipe, DecimalPipe } from '@angular/common';
+import { Component, computed, input, model, output, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { interval, map } from 'rxjs';
+import { CanalMapa, CaudalSector, DispositivoEstado, TipoDispositivo } from '../core/models';
 
-interface Nodo {
-  id: number;
-  codigo: string;
-  senal: EstadoSenal;
-  x: number;
-  y: number;
-  r: number;
-  // punto donde el canal sale del río (solo canales)
-  desdeX?: number;
-  desdeY?: number;
-  etiquetaY: number;
+type PuntoRed = Omit<CanalMapa, 'propio'> & { propio?: boolean; tipo?: TipoDispositivo };
+
+// Cabeceras y puntos de referencia del PCG-01. El segundo par, cuando existe,
+// mueve el control para evitar superposiciones sin cambiar el anclaje en el plano.
+const PUNTOS_PC2 = [
+  ['CAN-01', 'N01', 1108, 605, 1035, 580],
+  ['CAN-02', 'N02', 1211, 463, 1260, 471],
+  ['CAN-03', 'N03', 302, 772],
+  ['CAN-04', 'N04', 1211, 392, 1261, 390],
+  ['CAN-05', 'N05', 854, 1019, 907, 1062],
+  ['CAN-06', 'N06', 945, 959, 971, 935],
+  ['CAN-07', 'N07', 1100, 648, 1141, 662],
+  ['CAN-08', 'N08', 1258, 185, 1320, 248],
+  ['CAN-09', 'N09', 1008, 805, 960, 799],
+  ['CAN-10', 'N10', 1128, 538, 1149, 519],
+  ['CAN-11', 'N11', 278, 1352, 335, 1330],
+  ['CAN-12', 'N12', 1115, 595, 1194, 591],
+  ['CAN-13', 'N13', 106, 662],
+  ['CAN-14', 'N14', 472, 916],
+  ['CAN-15', 'N15', 1283, 135, 1305, 117],
+  ['CAN-16', 'N16', 1247, 199, 1194, 235],
+  ['CAN-17', 'N17', 1067, 718, 1031, 697],
+  ['CAN-18', 'N18', 1273, 162, 1330, 182],
+  ['CAN-19', 'N19', 823, 1034, 787, 1075],
+  ['CAN-20', 'N20', 1258, 308, 1295, 311],
+  ['HID-01', 'H1', 1249, 168, 1182, 155],
+  ['HID-02', 'H2', 1181, 365, 1117, 346],
+  ['HID-03', 'H3', 243, 1324, 183, 1300],
+  ['MET-01', 'M1', 1045, 798, 1112, 797],
+] as const;
+
+const REFERENCIAS = new Map<string, (typeof PUNTOS_PC2)[number]>(PUNTOS_PC2.map((p) => [p[0], p]));
+const NOMBRES_SENSORES: Record<string, string> = {
+  'HID-01': 'Río · sector alto',
+  'HID-02': 'Río · sector medio',
+  'HID-03': 'Río · sector bajo',
+  'MET-01': 'Estación meteorológica',
+};
+
+const ESTADOS = {
+  alto: { etiqueta: 'Caudal alto', prioridad: 0, simbolo: '↑' },
+  bajo: { etiqueta: 'Caudal bajo', prioridad: 1, simbolo: '↓' },
+  vencida: { etiqueta: 'Lectura vencida', prioridad: 2, simbolo: '!' },
+  'sin-caudal': { etiqueta: 'Sin caudal medido', prioridad: 3, simbolo: '–' },
+  'sin-datos': { etiqueta: 'Sin lectura', prioridad: 4, simbolo: '–' },
+  vigente: { etiqueta: 'Lectura vigente', prioridad: 5, simbolo: '•' },
+} as const;
+
+export function estadoEnMapa(punto: PuntoRed, ahora: number): keyof typeof ESTADOS {
+  if (!punto.medidoEn) return 'sin-datos';
+  if (punto.senal === 'SIN_SENAL' || (punto.vigenteHasta && Date.parse(punto.vigenteHasta) < ahora)) {
+    return 'vencida';
+  }
+  if (punto.codigo.startsWith('CAN-') && punto.caudal?.litrosPorSegundo == null) return 'sin-caudal';
+  if (punto.caudal?.alto) return 'alto';
+  if (punto.caudal?.bajo) return 'bajo';
+  return 'vigente';
 }
 
-const ANCHO_RIO = 1000;
-/** Curva suave del río: y según x. */
-const rioY = (x: number) => 128 + 12 * Math.sin(x / 135) - 6 * Math.cos(x / 61);
+type CanalEnMapa = Pick<DispositivoEstado, 'dispositivoId' | 'codigo'> & {
+  nombre: string;
+  propio: boolean;
+  referencia?: string;
+  tipo?: TipoDispositivo;
+  medidoEn: string | null;
+  caudal: number | null;
+  simulada?: boolean | null;
+  umbralAlto: number | null;
+  umbralBajo: number | null;
+  estado: keyof typeof ESTADOS;
+  etiqueta: string;
+  simbolo: string;
+  pin?: { x: number; y: number; controlX: number; controlY: number };
+};
 
-/**
- * Esquema hidráulico (no a escala) del río Huacapongo con sus canales y la estación
- * meteorológica. Cada sensor es un punto coloreado según su señal; al hacer clic se elige.
- */
 @Component({
   selector: 'app-esquema-red',
-  template: `
-    <div class="contenedor">
-      <svg
-        [attr.viewBox]="'0 0 1080 256'"
-        role="group"
-        aria-label="Esquema del río Huacapongo, sus canales y la estación meteorológica"
-      >
-        <!-- Río -->
-        <path class="rio-borde" [attr.d]="rioPath" />
-        <path class="rio" [attr.d]="rioPath" />
-        <text class="nombre-rio" x="24" [attr.y]="rioY(24) + 34">Río Huacapongo</text>
-
-        <!-- Canales -->
-        @for (n of canales(); track n.id) {
-          <line class="canal" [attr.x1]="n.desdeX" [attr.y1]="n.desdeY" [attr.x2]="n.x" [attr.y2]="n.y" />
-        }
-
-        <!-- Pulso de la última lectura recibida -->
-        @for (p of pulso(); track p.clave) {
-          <circle class="pulso" [attr.cx]="p.x" [attr.cy]="p.y" [attr.r]="p.r" />
-        }
-
-        <!-- Sensores -->
-        @for (n of todos(); track n.id) {
-          <g
-            class="nodo"
-            [class]="n.senal"
-            [class.elegido]="n.id === seleccionadoId()"
-            role="button"
-            tabindex="0"
-            [attr.aria-label]="n.codigo + ', ' + textoSenal[n.senal]"
-            (click)="seleccionar.emit(n.id)"
-            (keydown.enter)="seleccionar.emit(n.id)"
-            (keydown.space)="seleccionar.emit(n.id); $event.preventDefault()"
-          >
-            <title>{{ n.codigo }}, {{ textoSenal[n.senal] }}</title>
-            <circle class="anillo" [attr.cx]="n.x" [attr.cy]="n.y" [attr.r]="n.r + 6" />
-            @if (esMeteo(n)) {
-              <rect
-                class="punto"
-                [attr.x]="n.x - n.r"
-                [attr.y]="n.y - n.r"
-                [attr.width]="n.r * 2"
-                [attr.height]="n.r * 2"
-                [attr.transform]="'rotate(45 ' + n.x + ' ' + n.y + ')'"
-              />
-            } @else {
-              <circle class="punto" [attr.cx]="n.x" [attr.cy]="n.y" [attr.r]="n.r" />
-            }
-            <text class="etiqueta" [attr.x]="n.x" [attr.y]="n.etiquetaY">{{ n.codigo }}</text>
-          </g>
-        }
-      </svg>
-    </div>
-  `,
-  styles: `
-    :host { display: block; }
-    .contenedor { overflow-x: auto; }
-    svg { display: block; width: 100%; min-width: 760px; height: auto; font-family: inherit; }
-
-    .rio-borde { fill: none; stroke: #cfe6ea; stroke-width: 22; stroke-linecap: round; }
-    .rio { fill: none; stroke: var(--viru-canal); stroke-width: 9; stroke-linecap: round; }
-    .nombre-rio { font-size: 13px; font-weight: 600; fill: var(--viru-canal); font-stretch: 112%; }
-    .canal { stroke: #7fb6bf; stroke-width: 3; stroke-linecap: round; }
-
-    .nodo { cursor: pointer; outline: none; }
-    .punto { stroke: #fff; stroke-width: 2.5; transition: r 0.15s; }
-    .EN_LINEA .punto { fill: var(--viru-palta); }
-    .SIN_SENAL .punto { fill: var(--viru-alerta); }
-    .SIN_DATOS .punto { fill: #fff; stroke: var(--viru-gris); stroke-width: 2.5; stroke-dasharray: 3 2; }
-
-    .anillo { fill: none; stroke: transparent; stroke-width: 2.5; }
-    .nodo:hover .anillo, .nodo:focus-visible .anillo { stroke: #9fc9cf; }
-    .elegido .anillo { stroke: var(--viru-agua) !important; }
-
-    .etiqueta { font-size: 11px; text-anchor: middle; fill: var(--viru-texto-2); font-variant-numeric: tabular-nums; }
-    .elegido .etiqueta { fill: var(--viru-agua); font-weight: 700; }
-    .SIN_SENAL .etiqueta { fill: var(--viru-alerta); font-weight: 600; }
-
-    .pulso { fill: none; stroke: var(--viru-palta); stroke-width: 2; animation: pulso 1.6s ease-out forwards; transform-box: fill-box; transform-origin: center; }
-    @keyframes pulso { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(3.2); } }
-  `,
+  imports: [DatePipe, DecimalPipe],
+  templateUrl: './esquema-red.html',
+  styleUrl: './esquema-red.scss',
 })
 export class EsquemaRed {
-  dispositivos = input.required<DispositivoEstado[]>();
-  seleccionadoId = input<number | null>(null);
-  ultimaLectura = input<LecturaEnVivo | null>(null);
-  seleccionar = output<number>();
+  readonly dispositivos = input.required<PuntoRed[]>();
+  readonly comision = input<string | null>(null);
+  readonly administrador = input(false);
+  readonly caudalesSectores = input<CaudalSector[]>([]);
+  readonly seleccionadoId = model<number | null>(null);
+  readonly verHistorial = output<void>();
+  readonly ampliado = signal(false);
+  readonly soloPropios = signal(false);
+  private readonly ahora = toSignal(interval(15_000).pipe(map(() => Date.now())), { initialValue: Date.now() });
 
-  readonly rioY = rioY;
-  readonly textoSenal: Record<EstadoSenal, string> = {
-    EN_LINEA: 'en línea',
-    SIN_SENAL: 'sin señal',
-    SIN_DATOS: 'sin datos',
-  };
-
-  readonly rioPath = (() => {
-    const pts: string[] = [];
-    for (let x = 20; x <= ANCHO_RIO; x += 10) pts.push(`${x},${rioY(x).toFixed(1)}`);
-    return `M${pts.join(' L')}`;
-  })();
-
-  /** Los canales se reparten a lo largo del río, alternando arriba y abajo. */
-  canales = computed<Nodo[]>(() => {
-    const lista = this.dispositivos()
-      .filter((d) => d.tipo === 'CAUDALIMETRO_CANAL')
-      .sort((a, b) => a.codigo.localeCompare(b.codigo));
-    const inicio = 60;
-    const paso = lista.length > 1 ? (ANCHO_RIO - 2 * inicio) / (lista.length - 1) : 0;
-    return lista.map((d, i) => {
-      const desdeX = inicio + i * paso;
-      const arriba = i % 2 === 0;
-      const x = desdeX + 10;
-      const y = rioY(desdeX) + (arriba ? -78 : 78);
-      return {
-        id: d.dispositivoId,
-        codigo: d.codigo,
-        senal: d.senal,
-        x,
-        y,
-        r: 8,
-        desdeX,
-        desdeY: rioY(desdeX),
-        etiquetaY: arriba ? y - 15 : y + 23,
-      };
-    });
+  readonly caudalRequerido = computed(() => {
+    const seleccionado = this.seleccionado();
+    if (!this.administrador() || !seleccionado) return undefined;
+    const delSensor = this.caudalesSectores().filter((r) => r.cabeceraId === seleccionado.dispositivoId);
+    if (seleccionado.simulada != null) return delSensor.find((r) => r.simulada === seleccionado.simulada);
+    return delSensor.find((r) => !r.simulada) ?? delSensor[0];
   });
 
-  /** Sensores de río: sobre el cauce, entre canales. */
-  rios = computed<Nodo[]>(() => {
-    const lista = this.dispositivos()
-      .filter((d) => d.tipo === 'CAUDALIMETRO_RIO')
-      .sort((a, b) => a.codigo.localeCompare(b.codigo));
-    // Se ubican justo entre dos canales para que no se tapen
-    const nCanales = Math.max(this.canales().length, 2);
-    const paso = (ANCHO_RIO - 120) / (nCanales - 1);
-    return lista.map((d, i) => {
-      const k = Math.round(((i + 0.5) * nCanales) / lista.length - 0.5);
-      const x = 60 + (Math.min(k, nCanales - 2) + 0.5) * paso;
-      const y = rioY(x);
-      return { id: d.dispositivoId, codigo: d.codigo, senal: d.senal, x, y, r: 11, etiquetaY: y + 32 };
-    });
+  readonly lista = computed(() => {
+    const ahora = this.ahora();
+    return this.dispositivos()
+      .filter((p) => !this.soloPropios() || p.propio)
+      .map((p): CanalEnMapa => {
+        const ubicacion = REFERENCIAS.get(p.codigo);
+        const estado = estadoEnMapa(p, ahora);
+        return {
+          dispositivoId: p.dispositivoId,
+          codigo: p.codigo,
+          nombre: p.nombreCanal || NOMBRES_SENSORES[p.codigo] || p.codigo,
+          propio: p.propio ?? false,
+          referencia: ubicacion?.[1],
+          tipo: p.tipo,
+          medidoEn: p.medidoEn,
+          caudal: p.caudal?.litrosPorSegundo ?? null,
+          simulada: p.simulada,
+          umbralAlto: p.caudal?.umbralAlto ?? null,
+          umbralBajo: p.caudal?.umbralBajo ?? null,
+          estado,
+          etiqueta: ESTADOS[estado].etiqueta,
+          simbolo: ESTADOS[estado].simbolo,
+          pin: ubicacion && {
+            x: ubicacion[2],
+            y: ubicacion[3] - 90,
+            controlX: ubicacion[4] ?? ubicacion[2],
+            controlY: (ubicacion[5] ?? ubicacion[3]) - 90,
+          },
+        };
+      });
   });
 
-  /** Estación meteorológica: fuera del cauce, a la derecha. */
-  meteo = computed<Nodo[]>(() =>
-    this.dispositivos()
-      .filter((d) => d.tipo === 'ESTACION_METEO')
-      .map((d, i) => ({
-        id: d.dispositivoId,
-        codigo: d.codigo,
-        senal: d.senal,
-        x: 1040,
-        y: 64 + i * 70,
-        r: 10,
-        etiquetaY: 64 + i * 70 + 30,
-      })),
-  );
+  readonly canales = computed(() => this.lista()
+    .filter((p) => !p.tipo || p.tipo === 'CAUDALIMETRO_CANAL')
+    .sort((a, b) => ESTADOS[a.estado].prioridad - ESTADOS[b.estado].prioridad || a.codigo.localeCompare(b.codigo)));
 
-  todos = computed(() => [...this.canales(), ...this.rios(), ...this.meteo()]);
+  readonly seleccionado = computed(() => this.lista().find((c) => c.dispositivoId === this.seleccionadoId())
+    ?? this.canales().find((c) => c.propio) ?? this.canales().at(0) ?? this.lista().at(0) ?? null);
 
-  /** Un círculo que se expande donde llegó la última lectura. */
-  pulso = computed(() => {
-    const l = this.ultimaLectura();
-    if (!l) return [];
-    const n = this.todos().find((x) => x.id === l.dispositivoId);
-    return n ? [{ clave: `${l.dispositivoId}-${l.medidoEn}`, x: n.x, y: n.y, r: n.r }] : [];
-  });
-
-  esMeteo(n: Nodo): boolean {
-    return this.meteo().some((m) => m.id === n.id);
+  filtrar(soloPropios: boolean): void {
+    this.soloPropios.set(soloPropios);
   }
 }

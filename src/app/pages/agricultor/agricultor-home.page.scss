@@ -1,5 +1,77 @@
 .angosta {
-  max-width: 780px;
+  max-width: 1120px;
+}
+
+.mapa-predios {
+  margin: 0 0 24px;
+  padding: clamp(12px, 2vw, 20px);
+  background: #fff;
+  border: 1px solid var(--viru-linea);
+  border-radius: var(--radio-panel);
+}
+
+.ir-avisos {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--viru-canal);
+  font-weight: 680;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+#avisos { scroll-margin-top: 76px; }
+
+.predios {
+  margin-top: 30px;
+}
+
+.predio {
+  margin-bottom: 12px;
+  background: #fff;
+  border: 1px solid var(--viru-linea);
+  border-radius: var(--radio-panel);
+  padding: 14px 18px;
+
+  header, li {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+
+  h3, ul {
+    margin: 0;
+  }
+
+  header span, .dato-secundario, .caudal span {
+    color: var(--viru-texto-2);
+    font-size: 13px;
+  }
+
+  ul {
+    list-style: none;
+    padding: 0;
+  }
+
+  li {
+    border-top: 1px solid var(--viru-linea);
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+
+  .dato-secundario, .caudal span {
+    display: block;
+  }
+
+  .caudal {
+    text-align: right;
+  }
+
+  .caudal.alto strong, .caudal.alto span:first-of-type {
+    color: var(--viru-alerta);
+  }
 }
 
 .encabezado {
@@ -192,8 +264,9 @@
   }
   .titulo {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 4px 8px;
   }
   h3 {
     margin: 0;
